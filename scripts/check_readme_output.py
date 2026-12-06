@@ -54,14 +54,27 @@ def check_chapter(chapter: Path) -> list[str]:
     readme = chapter / "README.md"
     if not (chapter / "demo.py").exists() or not readme.exists():
         return [f"{chapter.name}: missing demo.py or README.md"]
+
     blocks = BLOCK_PATTERN.findall(readme.read_text(encoding="utf-8"))
     if len(blocks) != 1:
         return [f"{chapter.name}: expected 1 demo-output block in README, found {len(blocks)}"]
-    expected, actual = normalise(blocks[0]), normalise(run_demo(chapter))
+
+    try:
+        actual = normalise(run_demo(chapter))
+    except (RuntimeError, subprocess.TimeoutExpired) as exc:
+        return [f"{chapter.name}: demo failed: {exc}"]
+
+    expected = normalise(blocks[0])
+
     if expected == actual:
         return []
-    diff = difflib.unified_diff(expected, actual, "README.md", "python demo.py", lineterm="")
-    return [f"{chapter.name}: README output differs from a real run:\n" + "\n".join(diff)]
+
+    diff = difflib.unified_diff(
+        expected, actual, "README.md", "python demo.py", lineterm=""
+    )
+    return [
+        f"{chapter.name}: README output differs from a real run:\n" + "\n".join(diff)
+    ]
 
 
 def main() -> int:
@@ -70,14 +83,18 @@ def main() -> int:
         path for base in (REPO_ROOT, REPO_ROOT / "designs") if base.is_dir()
         for path in sorted(base.iterdir()) if path.is_dir() and CHAPTER_PATTERN.match(path.name)
     ]
+
     problems: list[str] = []
+
     for chapter in chapters:
         chapter_problems = check_chapter(chapter)
         name = chapter.relative_to(REPO_ROOT).as_posix()
         print(f"{'FAIL' if chapter_problems else 'ok  '}  {name}")
         problems.extend(chapter_problems)
+
     for problem in problems:
         print("\n" + problem)
+
     print(f"\n{len(chapters)} chapter(s) and design(s) checked, {len(problems)} problem(s).")
     return 1 if problems else 0
 
